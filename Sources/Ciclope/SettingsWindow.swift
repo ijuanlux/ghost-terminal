@@ -9,14 +9,17 @@ final class SettingsWindowController: NSWindowController {
     private var themePopup: NSPopUpButton!
     private var fontStepper: NSStepper!
     private var fontLabel: NSTextField!
+    private var scrollPopup: NSPopUpButton!
     private var bannerCheck: NSButton!
-    private var summariesCheck: NSButton!
-    private var actionsCheck: NSButton!
     private var introCheck: NSButton!
+    private var mirrorCheck: NSButton!
+    private var alertsCheck: NSButton!
+    private var pulseCheck: NSButton!
+    private var statusField: NSTextField!
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 260),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
             styleMask: [.titled, .closable],
             backing: .buffered, defer: false)
         window.center()
@@ -73,27 +76,53 @@ final class SettingsWindowController: NSWindowController {
         fontRow.addArrangedSubview(fontStepper)
         grid.addRow(with: [label(L.t("settings.fontSize")), fontRow])
 
+        // Velocidad de scroll (rueda, barra y palanca)
+        scrollPopup = NSPopUpButton()
+        scrollPopup.addItems(withTitles: Prefs.scrollSpeedOptions.map { L.t($0.key) })
+        let current = Prefs.scrollSpeed
+        let nearest = Prefs.scrollSpeedOptions.enumerated().min {
+            abs($0.element.value - current) < abs($1.element.value - current)
+        }?.offset ?? 1
+        scrollPopup.selectItem(at: nearest)
+        scrollPopup.target = self
+        scrollPopup.action = #selector(scrollSpeedChanged)
+        grid.addRow(with: [label(L.t("settings.scrollSpeed")), scrollPopup])
+
         // Banner
         bannerCheck = NSButton(checkboxWithTitle: L.t("settings.banner"),
                                target: self, action: #selector(bannerChanged))
         bannerCheck.state = Prefs.showBanner ? .on : .off
         grid.addRow(with: [NSGridCell.emptyContentView, bannerCheck])
 
-        // Resúmenes IA
-        summariesCheck = NSButton(checkboxWithTitle: L.t("settings.aiSummaries"),
-                                  target: self, action: #selector(summariesChanged))
-        summariesCheck.state = Prefs.aiSummaries ? .on : .off
-        grid.addRow(with: [NSGridCell.emptyContentView, summariesCheck])
-
-        actionsCheck = NSButton(checkboxWithTitle: L.t("settings.booActions"),
-                                target: self, action: #selector(actionsChanged))
-        actionsCheck.state = Prefs.booActions ? .on : .off
-        grid.addRow(with: [NSGridCell.emptyContentView, actionsCheck])
-
         introCheck = NSButton(checkboxWithTitle: L.t("settings.intro"),
                               target: self, action: #selector(introChanged))
         introCheck.state = Prefs.showIntro ? .on : .off
         grid.addRow(with: [NSGridCell.emptyContentView, introCheck])
+
+        // Lo que hace Ghost ahora
+        mirrorCheck = NSButton(checkboxWithTitle: L.t("settings.ghostMirrors"),
+                               target: self, action: #selector(mirrorChanged))
+        mirrorCheck.state = Prefs.ghostMirrors ? .on : .off
+        grid.addRow(with: [NSGridCell.emptyContentView, mirrorCheck])
+
+        alertsCheck = NSButton(checkboxWithTitle: L.t("settings.alerts"),
+                               target: self, action: #selector(alertsChanged))
+        alertsCheck.state = Prefs.desktopAlerts ? .on : .off
+        grid.addRow(with: [NSGridCell.emptyContentView, alertsCheck])
+
+        pulseCheck = NSButton(checkboxWithTitle: L.t("settings.pulse"),
+                              target: self, action: #selector(pulseChanged))
+        pulseCheck.state = Prefs.systemPulse ? .on : .off
+        grid.addRow(with: [NSGridCell.emptyContentView, pulseCheck])
+
+        // Comando de estado del fantasma de escritorio
+        statusField = NSTextField(string: Prefs.statusCommand)
+        statusField.placeholderString = L.t("settings.statusCmdHint")
+        statusField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        statusField.target = self
+        statusField.action = #selector(statusChanged)
+        statusField.widthAnchor.constraint(equalToConstant: 250).isActive = true
+        grid.addRow(with: [label(L.t("settings.statusCmd")), statusField])
 
         let content = NSView(frame: window.contentLayoutRect)
         content.addSubview(grid)
@@ -130,19 +159,36 @@ final class SettingsWindowController: NSWindowController {
         (NSApp.delegate as? AppDelegate)?.applyFontSizeEverywhere()
     }
 
+    @objc private func scrollSpeedChanged() {
+        let i = scrollPopup.indexOfSelectedItem
+        guard Prefs.scrollSpeedOptions.indices.contains(i) else { return }
+        Prefs.scrollSpeed = Prefs.scrollSpeedOptions[i].value
+    }
+
     @objc private func bannerChanged() {
         Prefs.showBanner = bannerCheck.state == .on
     }
 
-    @objc private func summariesChanged() {
-        Prefs.aiSummaries = summariesCheck.state == .on
-    }
-
-    @objc private func actionsChanged() {
-        Prefs.booActions = actionsCheck.state == .on
-    }
-
     @objc private func introChanged() {
         Prefs.showIntro = introCheck.state == .on
+    }
+
+    @objc private func mirrorChanged() {
+        Prefs.ghostMirrors = mirrorCheck.state == .on
+    }
+
+    @objc private func alertsChanged() {
+        Prefs.desktopAlerts = alertsCheck.state == .on
+        if !Prefs.desktopAlerts { GhostAlertCenter.shared.dismiss() }
+    }
+
+    @objc private func pulseChanged() {
+        Prefs.systemPulse = pulseCheck.state == .on
+        if Prefs.systemPulse { SystemPulse.shared.start() } else { SystemPulse.shared.stop() }
+    }
+
+    @objc private func statusChanged() {
+        Prefs.statusCommand = statusField.stringValue.trimmingCharacters(in: .whitespaces)
+        StatusSource.shared.start()
     }
 }

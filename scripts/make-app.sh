@@ -4,7 +4,9 @@ set -e
 cd "$(dirname "$0")/.."
 
 echo "→ build release"
-swift build -c release
+# el build system nuevo (swiftbuild) compila los shaders Metal de SwiftTerm y
+# pide el Metal Toolchain aparte; el nativo no los necesita
+swift build -c release --build-system native
 
 APP=/Applications/Ghost.app
 rm -rf "$APP"
@@ -41,6 +43,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Ghost te escucha mientras lo mantienes pulsado (o ⌃⌥Espacio) para escribir lo que le dices.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Ghost convierte lo que le dices en texto para la terminal. Se hace en el propio Mac cuando es posible.</string>
 </dict>
 </plist>
 PLIST

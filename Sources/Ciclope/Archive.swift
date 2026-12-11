@@ -7,15 +7,7 @@ import Foundation
 // Es global a toda la app y persiste en archive.json junto a restore.json.
 enum SessionArchive {
     private static var url: URL {
-        // costura de pruebas: FileManager ignora $HOME, así que los tests
-        // apuntan aquí a un directorio propio con esta variable
-        if let test = ProcessInfo.processInfo.environment["CICLOPE_TEST_SUPPORT"] {
-            return URL(fileURLWithPath: test).appendingPathComponent("archive.json")
-        }
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Ciclope", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("archive.json")
+        Support.file("archive.json")
     }
 
     static var entries: [[String: Any]] {

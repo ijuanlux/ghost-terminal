@@ -50,6 +50,16 @@ enum Theme {
     static var divider: NSColor { current.divider }
     static var ansi: [SwiftTerm.Color] { current.ansi }
 
+    // Colores de semáforo del LED de actividad: fijos, independientes del tema,
+    // para que "trabajando" y "terminado" se lean igual en todas las paletas.
+    static let workingLED = n(0xFFC53D)   // ámbar: currando
+    static let doneLED = n(0x3ED598)      // verde: terminado, esperándote
+    static let busyLED = n(0x4EA1FF)      // azul: parado en pantalla, currando por dentro
+    static let askLED = n(0xB07BFF)       // violeta: te está pidiendo una respuesta
+    static let errorLED = n(0xFF5C5C)     // rojo: se ha caído algo que vigilabas
+    static let prodRed = n(0xFF3B30)      // rojo del semáforo de producción
+    static let warnLED = n(0xFF9F43)      // naranja: aviso del pulso de sistema/estate
+
     static func font(size: CGFloat) -> NSFont {
         for name in ["JetBrainsMono Nerd Font Mono", "JetBrains Mono", "FiraCode Nerd Font Mono", "SF Mono"] {
             if let f = NSFont(name: name, size: size) { return f }
