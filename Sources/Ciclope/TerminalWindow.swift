@@ -1560,6 +1560,54 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
                        active: activeIndex,
                        archived: archivedItems, archiveExpanded: archiveExpanded)
         layoutChrome()
+        refreshGhostContext()
+    }
+
+    /// Prueba: fija el contexto del fantasma y deja de seguir a Claude.
+    private var testFill = false
+
+    /// El fantasma se llena con el contexto del Claude de la terminal con el foco.
+    private func refreshGhostContext() {
+        guard !testFill else { return }
+        let ci = focusedSession().flatMap { ClaudeTracker.shared.info(for: $0) }
+        cyclops?.contextFill = ci.flatMap { $0.contextTokens > 0 ? CGFloat($0.contextFraction) : nil }
+    }
+
+    /// Hook de prueba CICLOPE_TEST_FILL: recorre los niveles (cada 2,5 s),
+    /// vuelca el fantasma a <prefijo>-<n>.png y la ventana entera al final.
+    /// Con `prod` delante, la terminal activa se marca como producción.
+    func debugFill(_ spec: String, snapPrefix: String) {
+        testFill = true
+        var steps = spec.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+        if steps.first == "prod" {
+            steps.removeFirst()
+            focusedSession()?.view.prodFrame.set("aws --profile acme-production")
+        }
+        func snapGhost(_ tag: String) {
+            guard let rep = cyclops.bitmapImageRepForCachingDisplay(in: cyclops.bounds) else { return }
+            cyclops.cacheDisplay(in: cyclops.bounds, to: rep)
+            let out = "\(snapPrefix)-\(tag).png"
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            print("FILL \(tag) shown → \(out)"); fflush(stdout)
+        }
+        for (i, v) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 2.5) { [weak self] in
+                self?.cyclops.contextFill = Double(v).map { CGFloat($0) }
+            }
+            // el compact se fotografía en pleno chorro de bits; el resto ya asentado
+            let isDrop = i > 0 && (Double(v) ?? 0) + 0.15 < (Double(steps[i - 1]) ?? 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 2.5 + (isDrop ? 0.35 : 2.3)) {
+                snapGhost("\(i)-\(v)")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(steps.count) * 2.5) { [weak self] in
+            guard let v = self?.window?.contentView?.superview,
+                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(snapPrefix)-window.png"))
+            print("FILL window"); fflush(stdout)
+            NSApp.terminate(nil)
+        }
     }
 
     private func layoutChrome() {
@@ -2088,6 +2136,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
     private func updateFocusChrome() {
         let focused = focusedContainer()
         ghost.mirror(focusedSession()?.activity ?? .idle)
+        refreshGhostContext()
         sidePanes.forEach { $0.isActive = ($0 === focused) }
         mainGrip.isActive = (focused === mainContainer)
         mainGrip.title = tabs.indices.contains(activeIndex)

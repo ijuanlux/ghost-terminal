@@ -179,6 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+        // hook de prueba: CICLOPE_TEST_FILL="0.3,0.75,0.92,0.1" llena al fantasma
+        // de contexto por pasos (con "prod," delante marca la terminal como
+        // producción) y vuelca capturas en CICLOPE_TEST_FILL_SNAP-<paso>.png
+        if let spec = ProcessInfo.processInfo.environment["CICLOPE_TEST_FILL"], !spec.isEmpty {
+            let prefix = ProcessInfo.processInfo.environment["CICLOPE_TEST_FILL_SNAP"] ?? "/tmp/ghost-fill"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { wc.debugFill(spec, snapPrefix: prefix) }
+        }
         // hook de prueba: CICLOPE_TEST_SNAP=<png> vuelca la ventana a los 12 s
         if let png = ProcessInfo.processInfo.environment["CICLOPE_TEST_SNAP"], !png.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) {

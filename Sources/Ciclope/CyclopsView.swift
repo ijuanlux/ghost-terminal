@@ -41,6 +41,18 @@ final class CyclopsView: NSView {
     /// el pulso de sistema cuando la máquina va ahogada.
     var agitation: CGFloat = 0
 
+    /// Contexto usado del Claude con el foco, 0...1; nil = no hay Claude. La
+    /// sábana se llena (ContextFill.swift). Una caída fuerte = compact.
+    var contextFill: CGFloat? {
+        didSet {
+            guard contextFill != oldValue else { return }
+            let skirtY = 14 - 2 * Self.pixel
+            _ = fillState.retarget(from: oldValue, to: contextFill,
+                                   spillAt: (x: Self.xPad + 3 * Self.pixel ... Self.xPad + 20 * Self.pixel, y: skirtY))
+        }
+    }
+    private var fillState = ContextFillState()
+
     var face: Face = .normal { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
     var onMoved: (() -> Void)?
@@ -306,12 +318,16 @@ final class CyclopsView: NSView {
         // con la ventana tapada u oculta no hay a quién enseñarle nada: el
         // sprite se congela y deja de comerse CPU (30fps de pixel art no son
         // gratis, y el fantasma de escritorio está siempre en pantalla)
-        guard isOnScreen else { return }
+        guard isOnScreen else {
+            // sin nadie mirando, el contexto salta al nivel sin animarlo
+            fillState.settle(at: contextFill ?? 0)
+            return
+        }
         // Ahorro: quieto de cara y en una ventana que no tienes delante (o en
         // el panel de escritorio, que nunca es la ventana activa), pinta a la
         // mitad de fotogramas. Con algo que contar vuelve a 30fps.
         frameParity = !frameParity
-        let lively = face != .normal || smoothLevel > 0.01 || gesture != .none || glitchFrames > 0 || agitation > 0 || !pulledChains.isEmpty || !linkedSides.isEmpty || hoverGrab != nil
+        let lively = face != .normal || smoothLevel > 0.01 || gesture != .none || glitchFrames > 0 || agitation > 0 || !pulledChains.isEmpty || !linkedSides.isEmpty || hoverGrab != nil || fillState.busy || abs((contextFill ?? 0) - fillState.shown) > 0.001
         if !lively, window?.isKeyWindow != true, frameParity { return }
         phase += 0.05 + agitation * 0.06
         let now = Date()
@@ -337,6 +353,7 @@ final class CyclopsView: NSView {
         refreshHover()
         stepTrance()
         stepBits()
+        fillState.step(target: contextFill ?? 0, phase: phase)
         needsDisplay = true
     }
 
@@ -618,6 +635,17 @@ final class CyclopsView: NSView {
                 if scanRow, ch == "W" || ch == "w" {
                     color = color?.blended(withFraction: 0.45, of: Self.tranceC)
                 }
+                if fillState.shown > 0.005, ch == "W" || ch == "w" {
+                    // contexto: líquido de abajo arriba con superficie ondulada
+                    let fromBottom = CGFloat(rows - 1 - r) + 0.5
+                    let surf = fillState.surface(col: cIdx, phase: phase)
+                    if fromBottom < surf {
+                        let meniscus = surf - fromBottom < 1
+                        let liquid = ContextFillState.liquid(fillState.shown)
+                        let tint = meniscus ? (liquid.blended(withFraction: 0.35, of: .white) ?? liquid) : liquid
+                        color = color?.blended(withFraction: meniscus ? 0.75 : (ch == "w" ? 0.68 : 0.55), of: tint)
+                    }
+                }
                 guard let color else { continue }
                 color.setFill()
                 let col = gesture == .flip ? (cols - 1 - cIdx) : cIdx
@@ -629,6 +657,8 @@ final class CyclopsView: NSView {
 
         drawEyeDetail(ctx: ctx, rows: rows, baseY: baseY, sway: sway, blinking: blinking)
         drawInBits(ctx: ctx, rows: rows, baseY: baseY, sway: sway)
+        drawContextExtras(ctx: ctx, state: fillState, rows: rows, baseY: baseY,
+                          sway: sway, scale: scale, xPad: Self.xPad)
 
         if face == .sleepy {
             drawZ(ctx: ctx, rows: rows, baseY: baseY)

@@ -105,41 +105,131 @@ final class ProdGuard {
     }
 }
 
-/// Marco rojo + etiqueta "PROD" encima de una terminal. No intercepta el ratón.
+/// Cinta de peligro amarilla y negra corriendo por el borde de la terminal y
+/// etiqueta "PROD" encima. Al entrar en prod da un fogonazo rojo. Se pinta en
+/// draw (no en capas) para que salga también en las capturas; el reloj solo
+/// corre mientras se ve. Con "reducir movimiento" la cinta queda quieta.
+/// No intercepta el ratón.
 final class ProdFrameView: NSView {
     private let pill = NSTextField(labelWithString: "")
+    private var timer: Timer?
+    private var offset: CGFloat = 0
+    private var flash: CGFloat = 0
+
+    static let thickness: CGFloat = 5
+    static let period: CGFloat = 14
+    static let hazard = NSColor(srgbRed: 1.0, green: 0.78, blue: 0.0, alpha: 1)
+    static let ink = NSColor(srgbRed: 0.07, green: 0.07, blue: 0.07, alpha: 1)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.borderWidth = 2
-        layer?.borderColor = Theme.prodRed.cgColor
-        layer?.cornerRadius = 3
         isHidden = true
 
-        pill.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
-        pill.textColor = .white
+        pill.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy)
+        pill.textColor = Self.ink
         pill.drawsBackground = true
-        pill.backgroundColor = Theme.prodRed.withAlphaComponent(0.9)
+        pill.backgroundColor = Self.hazard
         pill.wantsLayer = true
-        pill.layer?.cornerRadius = 4
+        pill.layer?.cornerRadius = 3
+        pill.layer?.borderWidth = 1
+        pill.layer?.borderColor = Self.ink.cgColor
         pill.lineBreakMode = .byTruncatingMiddle
         pill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pill)
         NSLayoutConstraint.activate([
             pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -(Self.thickness + 3)),
             pill.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.6),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
+    deinit { timer?.invalidate() }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func set(_ reason: String?) {
+        let entering = reason != nil && isHidden
         isHidden = reason == nil
-        pill.stringValue = reason.map { " PROD · \($0) " } ?? ""
+        pill.stringValue = reason.map { " \u{26A0} PROD \u{00B7} \($0) " } ?? ""
         toolTip = reason
+        if entering { flash = 1 }
+        updateClock()
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateClock()
+    }
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    private func updateClock() {
+        let run = !isHidden && window != nil && !(reduceMotion && flash == 0)
+        if run, timer == nil {
+            let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.frameTick() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        } else if !run {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private func frameTick() {
+        guard let window, window.occlusionState.contains(.visible) else { return }
+        if !reduceMotion { offset = (offset + 0.6).truncatingRemainder(dividingBy: Self.period) }
+        if flash > 0 {
+            flash = max(0, flash - 0.04)
+            needsDisplay = true
+            if flash == 0, reduceMotion { updateClock() }
+            return
+        }
+        // solo hace falta repintar los bordes
+        let t = Self.thickness
+        for r in [NSRect(x: 0, y: 0, width: bounds.width, height: t),
+                  NSRect(x: 0, y: bounds.height - t, width: bounds.width, height: t),
+                  NSRect(x: 0, y: 0, width: t, height: bounds.height),
+                  NSRect(x: bounds.width - t, y: 0, width: t, height: bounds.height)] {
+            setNeedsDisplay(r)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let b = bounds
+        let t = Self.thickness
+        if flash > 0 {
+            // fogonazo: velo rojo que se apaga desde los bordes hacia dentro
+            Theme.prodRed.withAlphaComponent(0.22 * flash).setFill()
+            ctx.fill(b)
+        }
+        ctx.saveGState()
+        let ring = CGMutablePath()
+        ring.addRect(b)
+        ring.addRect(b.insetBy(dx: t, dy: t))
+        ctx.addPath(ring)
+        ctx.clip(using: .evenOdd)
+        Self.ink.setFill()
+        ctx.fill(b)
+        Self.hazard.setFill()
+        let p = Self.period
+        let h = b.height
+        var x = -h - p + offset
+        let stripes = CGMutablePath()
+        while x < b.width + p {
+            stripes.move(to: CGPoint(x: x, y: 0))
+            stripes.addLine(to: CGPoint(x: x + p / 2, y: 0))
+            stripes.addLine(to: CGPoint(x: x + p / 2 + h, y: h))
+            stripes.addLine(to: CGPoint(x: x + h, y: h))
+            stripes.closeSubpath()
+            x += p
+        }
+        ctx.addPath(stripes)
+        ctx.fillPath()
+        ctx.restoreGState()
     }
 }
