@@ -985,6 +985,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
 
     /// Le hace decir algo al fantasma de esta ventana.
     func ghostSays(_ text: String) { ghost.say(text) }
+    func ghostFace(_ f: CyclopsView.Face, for seconds: TimeInterval) { ghost.face(f, for: seconds) }
 
     // MARK: - Hablarle al fantasma
 

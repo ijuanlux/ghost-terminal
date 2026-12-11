@@ -50,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GhostDeskWindow.shared.show()
         }
         StatusSource.shared.start()
+        // la bandeja: menciones y correos que rellenan tus comandos
+        Inbox.shared.onNew = { [weak self] new in self?.inboxArrived(new) }
+        Inbox.shared.start()
         // al quitar el HDMI, las ventanas que se quedan fuera vuelven solas
         MainActor.assumeIsolated { ScreenGuard.start() }
         // contexto de cada Claude y semáforo de producción
@@ -185,6 +188,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let spec = ProcessInfo.processInfo.environment["CICLOPE_TEST_FILL"], !spec.isEmpty {
             let prefix = ProcessInfo.processInfo.environment["CICLOPE_TEST_FILL_SNAP"] ?? "/tmp/ghost-fill"
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { wc.debugFill(spec, snapPrefix: prefix) }
+        }
+        // hook de prueba: CICLOPE_TEST_INBOX=<png> abre la bandeja, finge un aviso
+        // nuevo (bocadillo + tarjeta) y vuelca la ventana de la bandeja
+        if let png = ProcessInfo.processInfo.environment["CICLOPE_TEST_INBOX"], !png.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                if let first = Inbox.shared.items.first { self?.inboxArrived([first]) }
+                InboxWindow.shared.show()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    for w in NSApp.windows where w.title == T("Bandeja de Ghost", "Ghost inbox") {
+                        guard let v = w.contentView?.superview,
+                              let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: png))
+                        print("INBOX \(Inbox.shared.items.count) items → \(png)"); fflush(stdout)
+                    }
+                    NSApp.terminate(nil)
+                }
+            }
         }
         // hook de prueba: CICLOPE_TEST_SNAP=<png> vuelca la ventana a los 12 s
         if let png = ProcessInfo.processInfo.environment["CICLOPE_TEST_SNAP"], !png.isEmpty {
@@ -521,6 +542,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         target.0.reveal(target.1)
     }
 
+    /// Ha llegado algo a la bandeja: el fantasma te lo canta y, si no estás
+    /// en Ghost, sale el aviso flotante. Click = la ventana con ese aviso.
+    private func inboxArrived(_ new: [InboxItem]) {
+        guard let first = new.first else { return }
+        let msg: String
+        if new.count == 1 {
+            let who = first.from.map { " · \($0)" } ?? ""
+            let what = first.why ?? first.title ?? ""
+            msg = first.kind == "mention"
+                ? T("eh, te están mencionando en \(first.sourceLabel)\(who): \(what)",
+                    "hey, you're being mentioned on \(first.sourceLabel)\(who): \(what)")
+                : T("eh, te ha llegado algo en \(first.sourceLabel)\(who): \(what)",
+                    "hey, something new on \(first.sourceLabel)\(who): \(what)")
+        } else {
+            let bySource = Dictionary(grouping: new, by: \.sourceLabel)
+                .map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
+            msg = T("eh, tienes \(new.count) cosas nuevas: \(bySource) (⌘⇧I)",
+                    "hey, \(new.count) new things: \(bySource) (⌘⇧I)")
+        }
+        keyController?.ghostSays(msg)
+        keyController?.ghostFace(.asking, for: 5)
+        if !NSApp.isActive || !InboxWindow.shared.isVisible {
+            GhostAlertCenter.shared.show(kind: .asking, title: T("Ghost, de chivato", "Ghost, snitching"),
+                                         body: msg) {
+                InboxWindow.shared.show(select: first.id)
+            }
+        }
+    }
+
+    @objc func toggleInbox(_ sender: Any?) { InboxWindow.shared.toggle() }
+
     private var keyController: TerminalWindowController? {
         controllers.first { $0.window?.isKeyWindow == true }
             ?? controllers.last { $0.window?.isVisible == true } ?? controllers.last
@@ -667,6 +719,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(withTitle: L.t("menu.stashClear"),
                          action: #selector(clearStash(_:)), keyEquivalent: "")
         viewMenu.addItem(.separator())
+        let inbox = viewMenu.addItem(withTitle: T("Bandeja (menciones y correo)", "Inbox (mentions and email)"),
+                                     action: #selector(toggleInbox(_:)), keyEquivalent: "I")
+        inbox.keyEquivalentModifierMask = [.command, .shift]
         let goto = viewMenu.addItem(withTitle: L.t("menu.gotoWaiting"),
                                     action: #selector(gotoWaiting(_:)), keyEquivalent: "A")
         goto.keyEquivalentModifierMask = [.command, .shift]
